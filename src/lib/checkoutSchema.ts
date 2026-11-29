@@ -25,7 +25,8 @@ export const CheckoutSchema = z.object({
     gender: z.enum(["female", "male", "other"]).optional(),
     wrist: z.string().max(20),
   }),
-  intentions: z.array(z.string().max(60)).max(3),
+  /** Every bracelet purpose in the cart: up to 5 bracelets with 3 purposes each */
+  intentions: z.array(z.string().max(60)).max(15),
   focus: optText(160),
   isGift: z.boolean(),
   giftNote: optText(240),
