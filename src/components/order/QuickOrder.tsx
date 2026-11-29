@@ -757,6 +757,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
                   <span>{q.cart.total}</span>
                   <b>{formatINR(listTotal)}</b>
                 </div>
+                <small className="qo-help">{q.cart.delivery}</small>
                 {cart.length < MAX_LINES ? (
                   <button type="button" className="fn-link" onClick={() => setPicking(true)}>
                     {q.cart.addAnother}

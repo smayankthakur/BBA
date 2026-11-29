@@ -396,6 +396,7 @@ export const UI_EN = {
       remove: "Remove",
       total: "Total",
       addAnother: "+ Add another bracelet",
+      delivery: "Free delivery across India. One payment for the whole order.",
       full: "You can order up to 5 bracelets in one payment.",
     },
     agree: "By paying you agree to our [terms](/terms) and [privacy policy](/privacy); your details are used only to make and deliver this order.",
