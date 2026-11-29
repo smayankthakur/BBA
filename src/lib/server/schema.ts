@@ -16,7 +16,7 @@ export function ensureSchema(): Promise<void> {
 }
 
 /** Bump when the statements below change, so existing databases upgrade once. */
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 async function migrate() {
   // Fast path: an up-to-date database needs one query, not dozens.
