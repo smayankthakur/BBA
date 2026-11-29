@@ -96,7 +96,7 @@ export default async function ProductsPage({
                     <img
                       className="ad-thumb"
                       src={p.photos[0]}
-                      alt=""
+                      alt={p.title}
                       loading="lazy"
                     />
                   ) : (
