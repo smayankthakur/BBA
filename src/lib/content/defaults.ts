@@ -649,7 +649,7 @@ Collect every bead and don't throw any away. Message us on WhatsApp with a photo
 
 ## Change of mind
 
-Because every bracelet is read and strung for one wearer's numbers, we can't accept returns for a change of mind once it has been made. Your rights under the Consumer Protection Act, 2019 are not affected.
+Because every bracelet is read and strung for one wearer's numbers, once your order is confirmed (after payment) we can't accept returns or refunds for a change of mind. Damaged, incorrect or defective bracelets are still repaired or replaced, and your rights under the Consumer Protection Act, 2019 are not affected.
 
 ## Refunds
 
