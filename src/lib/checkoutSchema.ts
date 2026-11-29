@@ -45,7 +45,7 @@ export const CheckoutSchema = z.object({
   }).optional(),
   consent: z.literal(true),
   marketing: z.boolean(),
-  utm: z.record(z.string().max(100)).optional(),
+  utm: z.record(z.string().max(60), z.string().max(100)).optional(),
   coupon: z.string().trim().max(40).optional(),
   /** Extra purposes in the same bracelet (bracelet slugs), priced on the server. */
   extras: z.array(z.string().max(60)).max(2).optional(),

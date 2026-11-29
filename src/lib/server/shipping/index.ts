@@ -3,10 +3,11 @@ import { sql } from "../db";
 import { ensureSchema } from "../schema";
 import type { AdminOrder } from "../orders";
 import { shiprocket } from "./shiprocket";
+import { prozo } from "./prozo";
 import type { ShippingProvider } from "./types";
 
 /** Every provider the panel knows. Add another aggregator here (same interface). */
-export const PROVIDERS: ShippingProvider[] = [shiprocket];
+export const PROVIDERS: ShippingProvider[] = [shiprocket, prozo];
 export const activeProvider = () => PROVIDERS.find((p) => p.configured()) ?? null;
 export const providerById = (id: string | null | undefined) => PROVIDERS.find((p) => p.id === id) ?? null;
 
