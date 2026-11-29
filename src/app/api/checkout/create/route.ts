@@ -140,6 +140,7 @@ export async function POST(req: Request) {
       coupon_code: couponCode,
       discount_paise: discountInr * 100,
       purposes: purposeSlugs,
+      cart_lines: priced.cart.orderLines,
       partner_code: partner?.code ?? null,
       partner_kind: partner?.kind ?? null,
       partner_rate: partner?.rate ?? null,

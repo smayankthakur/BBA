@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { orderLines } from "@/lib/orderLines";
 import Link from "next/link";
 import Notice from "@/components/admin/Notice";
 import { requireAdmin, roleAtLeast } from "@/lib/server/auth";
@@ -183,6 +184,7 @@ export default async function OrdersPage({
                 </td>
                 <td>
                   {o.bracelet_title}
+                  {orderLines(o).length > 1 && <div className="ad-muted">{orderLines(o).length} bracelets</div>}
                   {o.is_gift && <div className="ad-muted">gift</div>}
                 </td>
                 <td>

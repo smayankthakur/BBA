@@ -82,6 +82,7 @@ async function createAll() {
 
   // Purposes and top-ups (Oct 2026)
   await sql`alter table orders add column if not exists purposes text[] not null default '{}'`;
+  await sql`alter table orders add column if not exists cart_lines jsonb`;
   await sql`alter table orders add column if not exists upgrade_paise integer not null default 0`;
   await sql`create table if not exists order_upgrades (
     id uuid primary key default gen_random_uuid(),

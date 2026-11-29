@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { orderLines } from "@/lib/orderLines";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import Notice from "@/components/admin/Notice";
@@ -86,6 +87,7 @@ export default async function OrderPage({
   const autoLink = !!manualTrackingUrl("X");
   const box = parcel();
   const address = [o.address_line1, o.address_line2, o.landmark ? `Near ${o.landmark}` : ""].filter(Boolean).join(", ");
+  const lines = orderLines(o);
   const shipCopy: [string, string][] = [
     ["Order ID", o.ref],
     ["Customer name", o.delivery_name || `${o.wearer_first_name} ${o.wearer_last_name}`.trim()],
@@ -95,8 +97,8 @@ export default async function OrderPage({
     ["City", o.city],
     ["State", o.state],
     ["PIN code", o.pincode],
-    ["Item", `${o.bracelet_title} crystal bracelet`],
-    ["Quantity", "1"],
+    ["Item", lines.map((l) => `${l.title} crystal bracelet`).join(", ")],
+    ["Quantity", String(lines.length)],
     ["Invoice value (₹)", String(Math.round((o.amount_paise + (o.upgrade_paise ?? 0)) / 100))],
     ["Payment", "Prepaid"],
     ["Weight (kg)", String(box.weightKg)],
@@ -323,7 +325,7 @@ export default async function OrderPage({
             </label>
             <Fixed label="Mulank / Bhagyank" value={o.mulank ? `${o.mulank} / ${o.bhagyank}` : null} />
             <Text label="Wrist size" name="wrist" value={o.wrist === "unsure" ? "" : o.wrist} max={20} help="e.g. 15cm. Empty = not sure yet." />
-            <Fixed label={`Purposes (${o.purposes?.length || 1})`} value={o.bracelet_title} wide />
+            <Fixed label={`Bracelets (${lines.length})`} value={lines.map((l) => `${l.title} · ${formatINR(l.priceInr)}`).join("  |  ")} wide />
             <Text label="What they want help with" name="focus" value={o.focus} max={160} wide />
             <label className="ad-field is-wide">
               <span>Note from the customer</span>

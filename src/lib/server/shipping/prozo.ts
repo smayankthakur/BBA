@@ -1,4 +1,5 @@
 import "server-only";
+import { orderLines, splitAmount } from "@/lib/orderLines";
 import type { AdminOrder } from "../orders";
 import type { ShipResult, ShippingProvider } from "./types";
 
@@ -100,6 +101,8 @@ export const prozo: ShippingProvider = {
     if (!pickupReady()) throw new Error("Prozo pickup details are incomplete (see the PROZO_PICKUP_* variables).");
     const name = (o.delivery_name || o.wearer_first_name).trim();
     const amount = Math.round((o.amount_paise + (o.upgrade_paise ?? 0)) / 100);
+    const lines = orderLines(o);
+    const parts = splitAmount(lines, amount);
     const p = parcel();
     const address = [o.address_line1, o.address_line2, o.landmark].filter(Boolean).join(", ");
     const created = await call<{
@@ -107,17 +110,15 @@ export const prozo: ShippingProvider = {
     }>("/api/order/create", {
       reverse: false,
       order_type: "Forward Shipment",
-      item_list: [
-        {
-          units: 1,
-          tax: 0,
-          hsn: "7117",
-          item_name: `${o.bracelet_title} crystal bracelet`,
-          sku_id: `BBA-${o.bracelet_slug}`.slice(0, 50),
-          item_url: "NA",
-          selling_price: amount,
-        },
-      ],
+      item_list: lines.map((l, i) => ({
+        units: 1,
+        tax: 0,
+        hsn: "7117",
+        item_name: `${l.title} crystal bracelet`,
+        sku_id: `BBA-${l.slug}`.slice(0, 50),
+        item_url: "NA",
+        selling_price: parts[i],
+      })),
       pickup_details: pickup(),
       delivery_details: {
         to_name: name,
@@ -138,7 +139,7 @@ export const prozo: ShippingProvider = {
         to_state: o.state,
       },
       // Weight unit is grams in this payload; confirm with Prozo before going live.
-      shipment_detail: [{ item_breadth: p.breadthCm, item_length: p.lengthCm, item_height: p.heightCm, item_weight: Math.round(p.weightKg * 1000) }],
+      shipment_detail: [{ item_breadth: p.breadthCm, item_length: p.lengthCm, item_height: p.heightCm, item_weight: Math.round(p.weightKg * lines.length * 1000) }],
       invoice_value: amount,
       cod_amount: 0,
       client_order_id: o.ref,

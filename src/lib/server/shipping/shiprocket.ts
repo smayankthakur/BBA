@@ -1,4 +1,5 @@
 import "server-only";
+import { orderLines, splitAmount } from "@/lib/orderLines";
 import type { AdminOrder } from "../orders";
 import type { ShipResult, ShippingProvider } from "./types";
 
@@ -67,6 +68,8 @@ export const shiprocket: ShippingProvider = {
   async createShipment(o: AdminOrder): Promise<ShipResult> {
     const [first, ...rest] = (o.delivery_name || o.wearer_first_name).trim().split(/\s+/);
     const amount = Math.round((o.amount_paise + (o.upgrade_paise ?? 0)) / 100);
+    const lines = orderLines(o);
+    const parts = splitAmount(lines, amount);
     // 1. The order in Shiprocket (prepaid)
     const created = await call<{ order_id?: number; shipment_id?: number; status?: string }>("/orders/create/adhoc", {
       order_id: o.ref,
@@ -83,13 +86,13 @@ export const shiprocket: ShippingProvider = {
       billing_email: o.email || "",
       billing_phone: o.mobile,
       shipping_is_billing: true,
-      order_items: [{ name: `${o.bracelet_title} crystal bracelet`, sku: `BBA-${o.bracelet_slug}`.slice(0, 50), units: 1, selling_price: amount }],
+      order_items: lines.map((l, i) => ({ name: `${l.title} crystal bracelet`, sku: `BBA-${l.slug}`.slice(0, 50), units: 1, selling_price: parts[i] })),
       payment_method: "Prepaid",
       sub_total: amount,
       length: num(process.env.SHIP_LENGTH_CM, 12),
       breadth: num(process.env.SHIP_BREADTH_CM, 10),
       height: num(process.env.SHIP_HEIGHT_CM, 5),
-      weight: num(process.env.SHIP_WEIGHT_KG, 0.15),
+      weight: num(process.env.SHIP_WEIGHT_KG, 0.15) * lines.length,
     });
     if (!created.shipment_id) throw new Error("Shiprocket didn't return a shipment id");
     const shipmentId = String(created.shipment_id);

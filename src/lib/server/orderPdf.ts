@@ -1,4 +1,5 @@
 import "server-only";
+import { orderLines, splitAmount } from "@/lib/orderLines";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { StoredOrder } from "./orders";
 
@@ -69,7 +70,10 @@ export function orderSections(o: StoredOrder): { title: string; rows: [string, s
     {
       title: (o.upgrade_paise ?? 0) > 0 ? "Bracelet (UPDATED: purpose added after payment)" : "Bracelet",
       rows: [
-        ["Purposes in this bracelet", `${o.bracelet_title} (${(o.purposes?.length || 1)} of 3)`],
+        ...orderLines(o).map((l, i, all) => [
+          all.length > 1 ? `Bracelet ${i + 1} of ${all.length}` : "Bracelet",
+          `${l.title} (${l.extras.length + 1} of 3)`,
+        ] as [string, string]),
         ["Intentions chosen", o.intentions?.length ? o.intentions.map(intentionName).join(", ") : "-"],
         ["What they want help with", o.focus || (o.order_source === "quick" && !o.details_at ? "Not given yet - ask on WhatsApp" : "-")],
         ...(o.wearer_note ? ([["Note from the customer", o.wearer_note]] as [string, string][]) : []),

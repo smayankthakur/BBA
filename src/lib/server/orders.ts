@@ -1,4 +1,5 @@
 import "server-only";
+import type { OrderLine } from "@/lib/orderLines";
 import { dbConfigured, sql } from "./db";
 import { ensureSchema } from "./schema";
 
@@ -9,6 +10,8 @@ import { ensureSchema } from "./schema";
 export { dbConfigured };
 
 export type OrderRecord = {
+  /** Every bracelet in a cart order, with its add-ons and price. Null for older orders. */
+  cart_lines?: OrderLine[] | null;
   ref: string;
   status: "pending" | "paid" | "failed";
   bracelet_slug: string;
@@ -63,7 +66,7 @@ export async function insertOrder(o: OrderRecord) {
       intentions, focus, is_gift, gift_note, delivery_name, mobile, email,
       address_line1, address_line2, landmark, city, state, pincode,
       marketing_opt_in, terms_accepted_at, utm, razorpay_order_id, coupon_code, discount_paise,
-      purposes, partner_code, partner_kind, partner_rate, commission_paise, order_source, lang
+      purposes, partner_code, partner_kind, partner_rate, commission_paise, order_source, lang, cart_lines
     ) values (
       ${o.ref}, ${o.status}, ${o.bracelet_slug}, ${o.bracelet_title}, ${o.amount_paise},
       ${o.wearer_first_name}, ${o.wearer_last_name}, ${o.wearer_dob}, ${o.wearer_gender}, ${o.mulank}, ${o.bhagyank}, ${o.wrist},
@@ -71,7 +74,8 @@ export async function insertOrder(o: OrderRecord) {
       ${o.address_line1}, ${o.address_line2}, ${o.landmark}, ${o.city}, ${o.state}, ${o.pincode},
       ${o.marketing_opt_in}, ${o.terms_accepted_at}, ${JSON.stringify(o.utm)}::jsonb, ${o.razorpay_order_id},
       ${o.coupon_code ?? null}, ${o.discount_paise ?? 0},
-      ${o.purposes ?? [o.bracelet_slug]}, ${o.partner_code ?? null}, ${o.partner_kind ?? null}, ${o.partner_rate ?? null}, ${o.commission_paise ?? 0}, ${o.order_source ?? "reading"}, ${o.lang ?? "en"}
+      ${o.purposes ?? [o.bracelet_slug]}, ${o.partner_code ?? null}, ${o.partner_kind ?? null}, ${o.partner_rate ?? null}, ${o.commission_paise ?? 0}, ${o.order_source ?? "reading"}, ${o.lang ?? "en"},
+      ${o.cart_lines?.length ? JSON.stringify(o.cart_lines) : null}::jsonb
     ) on conflict (razorpay_order_id) do nothing`;
 }
 
