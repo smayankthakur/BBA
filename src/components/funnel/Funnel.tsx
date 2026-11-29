@@ -158,6 +158,8 @@ export default function Funnel({ data }: { data: FunnelData }) {
   const [co, setCo] = useState<Contact>(EMPTY_CONTACT);
   const [showErrors, setShowErrors] = useState(false);
   const [payState, setPayState] = useState<{ status: "idle" | "working" | "error"; message?: string }>({ status: "idle" });
+  // While a captured payment is unconfirmed, the only action is to confirm it again (never to pay again).
+  const [retryConfirm, setRetryConfirm] = useState<(() => void) | null>(null);
   const [orderRef, setOrderRef] = useState("");
   // Extra purposes in the same bracelet (offered at checkout, and after payment).
   const [extras, setExtras] = useState<string[]>([]);
@@ -799,6 +801,7 @@ export default function Funnel({ data }: { data: FunnelData }) {
               noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
+                if (retryConfirm) return;
                 const errs = contactErrors(co, u.errors);
                 if (Object.keys(errs).length) {
                   setShowErrors(true);
@@ -855,6 +858,33 @@ export default function Funnel({ data }: { data: FunnelData }) {
                     setPayState({ status: "error", message: u.payLoad });
                     return;
                   }
+                  // Confirms the captured payment. If the server cannot confirm it yet, the customer retries here.
+                  const confirm = async (r: RzpResponse): Promise<void> => {
+                    setPayState({ status: "working", message: u.confirming });
+                    const v = await fetch("/api/checkout/verify", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify(r),
+                    }).catch(() => null);
+                    const vd = v ? await v.json().catch(() => ({})) : {};
+                    if (v && v.ok) {
+                      setRetryConfirm(null);
+                      setOrderRef(data.ref);
+                      setMainRzpOrder(data.orderId);
+                      setPaidPurposes([rec.slug, ...extras]);
+                      setPayState({ status: "idle" });
+                      track("purchase", { transaction_id: data.ref, value: data.amount / 100, currency: "INR", ...(coupon ? { coupon: coupon.code } : {}) }, "Purchase");
+                      goTo(STEPS.indexOf("confirmed"));
+                    } else {
+                      setRetryConfirm(() => () => {
+                        void confirm(r);
+                      });
+                      setPayState({
+                        status: "error",
+                        message: vd.error ?? tf(u.payUnconfirmed, { ref: data.ref }),
+                      });
+                    }
+                  };
                   const rzp = new window.Razorpay({
                     key: data.keyId,
                     order_id: data.orderId,
@@ -869,28 +899,7 @@ export default function Funnel({ data }: { data: FunnelData }) {
                     modal: {
                       ondismiss: () => setPayState({ status: "error", message: u.payDismissed }),
                     },
-                    handler: async (r: RzpResponse) => {
-                      setPayState({ status: "working", message: u.confirming });
-                      const v = await fetch("/api/checkout/verify", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(r),
-                      }).catch(() => null);
-                      const vd = v ? await v.json().catch(() => ({})) : {};
-                      if (v && v.ok) {
-                        setOrderRef(data.ref);
-                        setMainRzpOrder(data.orderId);
-                        setPaidPurposes([rec.slug, ...extras]);
-                        setPayState({ status: "idle" });
-                        track("purchase", { transaction_id: data.ref, value: data.amount / 100, currency: "INR", ...(coupon ? { coupon: coupon.code } : {}) }, "Purchase");
-                        goTo(STEPS.indexOf("confirmed"));
-                      } else {
-                        setPayState({
-                          status: "error",
-                          message: vd.error ?? tf(u.payUnconfirmed, { ref: data.ref }),
-                        });
-                      }
-                    },
+                    handler: (r: RzpResponse) => confirm(r),
                   });
                   rzp.on("payment.failed", (r) =>
                     setPayState({ status: "error", message: r.error?.description ?? u.payFailed }),
@@ -1095,9 +1104,15 @@ export default function Funnel({ data }: { data: FunnelData }) {
                 </p>
               )}
               <div className="fn-actions is-stack">
-                <button type="submit" className="btn btn-lapis" disabled={payState.status === "working"}>
-                  {payState.status === "working" ? payState.message ?? u.opening : tf(u.pay, { amount: formatINR(total) })}
-                </button>
+                {retryConfirm ? (
+                  <button type="button" className="btn btn-gold" disabled={payState.status === "working"} onClick={() => retryConfirm()}>
+                    {payState.status === "working" ? payState.message ?? u.opening : ui.quick.payRetry}
+                  </button>
+                ) : (
+                  <button type="submit" className="btn btn-lapis" disabled={payState.status === "working"}>
+                    {payState.status === "working" ? payState.message ?? u.opening : tf(u.pay, { amount: formatINR(total) })}
+                  </button>
+                )}
               </div>
               <TrustBar compact text={trust} />
               <p className="small-note">{u.razorpayNote}</p>

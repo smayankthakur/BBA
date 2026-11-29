@@ -404,6 +404,7 @@ export const UI_EN = {
     pay: "Pay {amount}",
     sendWhatsApp: "Send order on WhatsApp",
     noPayYet: "Online payment is being switched on. Send your order on WhatsApp and we'll share a UPI link to pay.",
+    payRetry: "Confirm my payment again",
     orWhatsApp: "Prefer to order on WhatsApp? [Message us]({url})",
     waOrder: "Hi, I'd like to order the {title} bracelet ({amount}).",
     waLines: "Name: {name}\nDate of birth: {dob}\nWrist: {wrist}\nDeliver to: {deliverTo}, {address}\nMobile: {mobile}",

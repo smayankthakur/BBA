@@ -71,6 +71,8 @@ type PreField = "purpose" | "name" | "mobile";
 type DetailField = "wearerName" | "dob" | "guardian" | "deliverTo" | "pincode" | "house" | "city" | "state";
 
 type Paid = { ref: string; rzpOrderId: string; purposes: string[]; name: string; mobile: string; at: number };
+/** A payment the customer has made but the server has not yet confirmed. Kept until confirmation succeeds. */
+type Captured = { r: RzpResponse; ref: string; rzpOrderId: string; amount: number; purposes: string[]; name: string; mobile: string; couponCode?: string };
 
 const readPending = (): Paid | null => {
   try {
@@ -116,6 +118,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
   const inCart = (s: string) => cart.some((l) => l.slug === s || l.extras.includes(s));
   const [showExtras, setShowExtras] = useState(false);
   const [pay, setPay] = useState<{ status: "idle" | "working" | "error"; message?: string }>({ status: "idle" });
+  const [captured, setCaptured] = useState<Captured | null>(null);
   const [whatsAppOnly, setWhatsAppOnly] = useState(!data.payEnabled);
   const [couponOpen, setCouponOpen] = useState(false);
   const [couponInput, setCouponInput] = useState("");
@@ -174,15 +177,38 @@ export default function QuickOrder({ data }: { data: QuickData }) {
 
   const show = useCallback(
     (s?: string) => {
+      // A paid order whose details are not saved yet keeps the sheet: a new bracelet is not queued behind it,
+      // and its pending reminder is not overwritten.
+      if (paid && stage === "details") {
+        setOpen(true);
+        pushHistory();
+        return;
+      }
+      if (paid) {
+        // The previous order is complete (details saved): start clean.
+        setPaid(null);
+        setStage("details");
+        setD(EMPTY_DETAILS);
+        setDetailsState({ status: "idle" });
+        setDetErrorsOn(false);
+        setTopUp([]);
+        setTopUpState({ status: "idle" });
+      }
       const known = !!s && products.some((p) => p.slug === s);
+      // A bracelet that cannot be added (cart full) opens the picker, which explains why.
+      const owned = known && cart.some((l) => l.slug === s || l.extras.includes(s!));
+      const full = known && !owned && cart.length >= MAX_LINES;
       if (known) focusBracelet(s!);
-      setPicking((cur) => (known ? false : cart.length === 0 || cur));
+      setPicking((cur) => (full ? true : known ? false : cart.length === 0 || cur));
       setOpen(true);
       pushHistory();
       track("order_sheet_open", { bracelet: s ?? "" }, "AddToCart");
     },
-    [products, cart.length, focusBracelet],
+    [products, cart, focusBracelet, paid, stage],
   );
+  // Read by the deep-link effect below, which runs once on mount: it must call the latest show (with the restored cart).
+  const showRef = useRef(show);
+  showRef.current = show;
 
   // Keep the cart between visits on this device (a visitor can add bracelets over several pages).
   useEffect(() => {
@@ -272,7 +298,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
       p.delete("order");
       const rest = p.toString();
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`);
-      window.setTimeout(() => show(o), 50);
+      window.setTimeout(() => showRef.current(o), 50);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -348,11 +374,13 @@ export default function QuickOrder({ data }: { data: QuickData }) {
   const total = coupon ? coupon.totalInr : listTotal;
   const nextExtra = product && extras.length < MAX_PURPOSES - 1 ? extraFor(product.priceInr, 1 + extras.length, 2 + extras.length, data.tiers) : null;
 
+  const couponSeq = useRef(0);
   const applyCoupon = useCallback(
     async (raw: string) => {
       if (!cart.length) return;
       const code = raw.trim().toUpperCase();
       if (!code) return setCouponMsg({ error: u.couponEmpty });
+      const seq = ++couponSeq.current;
       setCouponMsg({ busy: true });
       const res = await fetch("/api/checkout/coupon", {
         method: "POST",
@@ -360,6 +388,8 @@ export default function QuickOrder({ data }: { data: QuickData }) {
         body: JSON.stringify({ lang, code, bracelet: cart[0].slug, extras: cart[0].extras, items: cartItems(cart), mobile: /^[6-9]\d{9}$/.test(mobile) ? mobile : "" }),
       }).catch(() => null);
       const x = res ? await res.json().catch(() => ({})) : {};
+      // A newer cart or code has been priced since this request left: its answer wins.
+      if (seq !== couponSeq.current) return;
       if (res?.ok && x.ok) {
         setCoupon({ code: x.code, discountInr: x.discountInr, totalInr: x.totalInr });
         setCouponMsg(null);
@@ -418,9 +448,38 @@ export default function QuickOrder({ data }: { data: QuickData }) {
   const lastName = rest.join(" ");
   const titles = (list: string[]) => list.map((x) => bySlug(x)?.title ?? x).join(" + ");
 
+  /* ---- confirm a captured payment ---- */
+  /** Asks the server to confirm a payment the customer has made. Until it is confirmed, the only action is to retry it. */
+  const confirmCaptured = async (c: Captured) => {
+    setPay({ status: "working", message: u.confirming });
+    const v = await fetch("/api/checkout/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(c.r),
+    }).catch(() => null);
+    const vd = v ? await v.json().catch(() => ({})) : {};
+    if (!v?.ok) {
+      setCaptured(c);
+      setPay({ status: "error", message: vd.error ?? tf(u.payUnconfirmed, { ref: c.ref }) });
+      return;
+    }
+    setCaptured(null);
+    const p: Paid = { ref: c.ref, rzpOrderId: c.rzpOrderId, purposes: c.purposes, name: c.name, mobile: c.mobile, at: Date.now() };
+    writePending(p);
+    setPending(p);
+    setPaid(p);
+    setStage("details");
+    setD({ ...EMPTY_DETAILS, wearerName: c.name, deliverTo: c.name });
+    setPay({ status: "idle" });
+    setCart([]);
+    setCoupon(null);
+    track("purchase", { transaction_id: c.ref, value: c.amount / 100, currency: "INR", ...(c.couponCode ? { coupon: c.couponCode } : {}) }, "Purchase");
+  };
+
   /* ---- step 1: pay ---- */
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (captured) return; // a captured payment is confirmed or retried, never paid again
     if (Object.keys(preErrors).length) {
       setPreErrorsOn(true);
       focusFirstError();
@@ -494,29 +553,17 @@ export default function QuickOrder({ data }: { data: QuickData }) {
         notes: { ref: x.ref },
         theme: { color: "#050E8F" },
         modal: { ondismiss: () => setPay({ status: "error", message: u.payDismissed }) },
-        handler: async (r: RzpResponse) => {
-          setPay({ status: "working", message: u.confirming });
-          const v = await fetch("/api/checkout/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(r),
-          }).catch(() => null);
-          const vd = v ? await v.json().catch(() => ({})) : {};
-          if (v?.ok) {
-            const p: Paid = { ref: x.ref, rzpOrderId: x.orderId, purposes, name: name.trim(), mobile, at: Date.now() };
-            writePending(p);
-            setPending(p);
-            setPaid(p);
-            setStage("details");
-            setD({ ...EMPTY_DETAILS, wearerName: name.trim(), deliverTo: name.trim() });
-            setPay({ status: "idle" });
-            setCart([]);
-            setCoupon(null);
-            track("purchase", { transaction_id: x.ref, value: x.amount / 100, currency: "INR", ...(coupon ? { coupon: coupon.code } : {}) }, "Purchase");
-          } else {
-            setPay({ status: "error", message: vd.error ?? tf(u.payUnconfirmed, { ref: x.ref }) });
-          }
-        },
+        handler: (r: RzpResponse) =>
+          confirmCaptured({
+            r,
+            ref: x.ref,
+            rzpOrderId: x.orderId,
+            amount: x.amount,
+            purposes,
+            name: name.trim(),
+            mobile,
+            couponCode: coupon?.code,
+          }),
       });
       rzp.on("payment.failed", (r) => setPay({ status: "error", message: r.error?.description ?? u.payFailed }));
       rzp.open();
@@ -709,6 +756,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
                 </li>
               ))}
             </ul>
+            {cart.length >= MAX_LINES && <small className="qo-help">{q.cart.full}</small>}
           </div>
         )}
 
@@ -880,9 +928,15 @@ export default function QuickOrder({ data }: { data: QuickData }) {
                   {q.fixErrors}
                 </p>
               )}
-              <button type="submit" className={`btn ${whatsAppOnly ? "btn-gold" : "btn-lapis"} qo-pay`} disabled={pay.status === "working"}>
-                {pay.status === "working" ? (pay.message ?? u.opening) : whatsAppOnly ? q.sendWhatsApp : tf(q.pay, { amount: formatINR(total) })}
-              </button>
+              {captured ? (
+                <button type="button" className="btn btn-gold qo-pay" disabled={pay.status === "working"} onClick={() => confirmCaptured(captured)}>
+                  {pay.status === "working" ? (pay.message ?? u.opening) : q.payRetry}
+                </button>
+              ) : (
+                <button type="submit" className={`btn ${whatsAppOnly ? "btn-gold" : "btn-lapis"} qo-pay`} disabled={pay.status === "working"}>
+                  {pay.status === "working" ? (pay.message ?? u.opening) : whatsAppOnly ? q.sendWhatsApp : tf(q.pay, { amount: formatINR(total) })}
+                </button>
+              )}
               <p className="qo-agree">{whatsAppOnly ? q.noPayYet : <RichText text={q.agree} newTab />}</p>
             </div>
           </form>
