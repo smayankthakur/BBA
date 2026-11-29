@@ -25,6 +25,8 @@ const WRISTS = ["14cm", "15cm", "16cm", "17cm", "18cm"];
 /** A paid order whose details haven't been added yet (so a reminder can bring the form back). */
 const PENDING_KEY = "bba_pending_order";
 const CART_KEY = "bba_cart";
+/** The cart as the checkout API expects it: bracelet + add-ons per line. */
+const cartItems = (lines: CartLine[]) => lines.map((l) => ({ bracelet: l.slug, extras: l.extras }));
 const PENDING_DAYS = 14;
 
 type Details = {
@@ -355,7 +357,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
       const res = await fetch("/api/checkout/coupon", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lang, code, bracelet: cart[0].slug, extras: cart[0].extras, items: cart, mobile: /^[6-9]\d{9}$/.test(mobile) ? mobile : "" }),
+        body: JSON.stringify({ lang, code, bracelet: cart[0].slug, extras: cart[0].extras, items: cartItems(cart), mobile: /^[6-9]\d{9}$/.test(mobile) ? mobile : "" }),
       }).catch(() => null);
       const x = res ? await res.json().catch(() => ({})) : {};
       if (res?.ok && x.ok) {
@@ -459,7 +461,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
           utm: utm.current,
           ...(coupon ? { coupon: coupon.code } : {}),
           extras: cart[0].extras,
-          items: cart,
+          items: cartItems(cart),
         }),
       });
       const x = await res.json().catch(() => ({}));
