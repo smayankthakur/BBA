@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
     title: { default: s.seoTitle, template: `%s | ${s.brand}` },
     description: s.seoDescription,
     alternates: alternatesFor(lang, "/"),
-    openGraph: { type: "website", siteName: s.brand, title: s.seoTitle, description: s.seoDescription, url: lp(lang, "/"), locale: OG_LOCALE[lang] },
+    openGraph: { type: "website", siteName: s.brand, title: s.seoTitle, description: s.seoDescription, url: lp(lang, "/"), locale: OG_LOCALE[lang], images: [{ url: "/opengraph-image.png", width: 1200, height: 630 }] },
     twitter: { card: "summary_large_image", title: s.seoTitle, description: s.seoDescription },
     // Not indexable until NEXT_PUBLIC_SITE_LIVE=true (see src/lib/site.ts)
     robots: SITE_LIVE ? { index: true, follow: true } : { index: false, follow: false },

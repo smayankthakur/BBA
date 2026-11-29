@@ -8,11 +8,11 @@ if (dsn) {
     dsn,
     environment: process.env.NEXT_PUBLIC_VERCEL_ENV ?? "development",
     release: process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA,
-    sendDefaultPii: false,
     tracesSampleRate: 0.05,
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 0,
     beforeSend(event) {
+      event.user = undefined;
       if (event.request) {
         delete event.request.data;
         delete event.request.cookies;

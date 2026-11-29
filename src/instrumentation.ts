@@ -8,6 +8,7 @@ import * as Sentry from "@sentry/nextjs";
 const dsn = process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN;
 
 const scrub = (event: Sentry.ErrorEvent) => {
+  event.user = undefined;
   if (event.request) {
     delete event.request.data;
     delete event.request.cookies;
@@ -23,7 +24,6 @@ export async function register() {
       dsn,
       environment: process.env.VERCEL_ENV ?? "development",
       release: process.env.VERCEL_GIT_COMMIT_SHA,
-      sendDefaultPii: false,
       tracesSampleRate: 0.1,
       beforeSend: scrub,
     });
