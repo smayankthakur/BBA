@@ -67,6 +67,7 @@ export const UI_HN = {
     },
     "shop": "Shop",
     "orderNow": "Abhi order karein",
+    "trackNav": "Order track karein",
     "orderAria": "Bracelet order karein",
     "openMenu": "Menu kholein",
     "closeMenu": "Menu band karein",

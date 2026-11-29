@@ -52,6 +52,7 @@ export const UI_EN = {
     more: { find: "Find my bracelet", care: "Bracelet care", reviews: "Reviews" },
     shop: "Shop",
     orderNow: "Order now",
+    trackNav: "Track order",
     orderAria: "Order a bracelet",
     openMenu: "Open menu",
     closeMenu: "Close menu",

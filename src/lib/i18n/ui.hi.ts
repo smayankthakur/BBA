@@ -67,6 +67,7 @@ export const UI_HI = {
     },
     "shop": "शॉप",
     "orderNow": "अभी ऑर्डर करें",
+    "trackNav": "ऑर्डर ट्रैक करें",
     "orderAria": "ब्रेसलेट ऑर्डर करें",
     "openMenu": "मेन्यू खोलें",
     "closeMenu": "मेन्यू बंद करें",

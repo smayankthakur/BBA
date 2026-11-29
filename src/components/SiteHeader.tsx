@@ -176,9 +176,9 @@ export default function SiteHeader({ instagram, youtube, purposes = [] }: { inst
                 {l.label}
               </Link>
             ))}
-            <OrderLink className="btn btn-lapis nav-order" href="/find-your-bracelet" aria-haspopup="dialog">
-              {h.orderNow}
-            </OrderLink>
+            <Link className="btn btn-lapis nav-order" href="/track">
+              {h.trackNav}
+            </Link>
           </div>
 
           {/* Mobile: order */}
