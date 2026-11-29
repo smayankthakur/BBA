@@ -310,6 +310,11 @@ async function createAll() {
     user_id uuid not null references admin_users(id) on delete cascade,
     expires_at timestamptz not null
   )`;
+  await sql`create table if not exists rate_hits (
+    key text not null,
+    at timestamptz not null default now()
+  )`;
+  await sql`create index if not exists rate_hits_key_at_idx on rate_hits (key, at)`;
   await sql`create table if not exists content_drafts (
     id text primary key,
     user_id uuid references admin_users(id) on delete cascade,

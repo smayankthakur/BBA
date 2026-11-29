@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const Q = uiFor(langOfRequest(req)).server;
   if (!razorpayConfigured()) return NextResponse.json({ error: Q.switchingOn }, { status: 503 });
-  if (rateLimited(`verify:${clientIp(req)}`, 20, 10 * 60_000)) {
+  if (await rateLimited(`verify:${clientIp(req)}`, 20, 10 * 60_000)) {
     return NextResponse.json({ error: Q.tooMany }, { status: 429 });
   }
   const raw = await req.text();
@@ -43,10 +43,8 @@ export async function POST(req: Request) {
     if (p.order_id !== razorpay_order_id || !expected || p.amount !== expected || p.currency !== "INR" || !okStatus) {
       return NextResponse.json({ error: Q.verifyFailed }, { status: 400 });
     }
-    const mainOrderId = await markPaid(razorpay_order_id, razorpay_payment_id, p.method).catch((e) => {
-      console.error("[checkout] db update failed", e instanceof Error ? e.message : e);
-      return razorpay_order_id;
-    });
+    // If the database write fails, report it: the webhook will retry, and the customer is not shown success before the order is recorded.
+    const mainOrderId = await markPaid(razorpay_order_id, razorpay_payment_id, p.method);
     await notifyStaffOfPaidOrder(mainOrderId).catch((e) =>
       console.error("[checkout] staff email failed", e instanceof Error ? e.message : e),
     );

@@ -8,6 +8,7 @@ import { getContent } from "@/lib/server/content";
 import { clientIp, rateLimited } from "@/lib/server/rateLimit";
 import { MAX_PURPOSES, extraFor, type Tiers } from "@/lib/pricing";
 import { uiFor } from "@/lib/i18n/ui";
+import { sameOrigin } from "@/lib/server/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,8 +19,9 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   const Q = uiFor(langOfRequest(req)).server;
+  if (!sameOrigin(req)) return NextResponse.json({ error: Q.checkDetails }, { status: 403 });
   if (!razorpayConfigured()) return NextResponse.json({ error: Q.switchingOn }, { status: 503 });
-  if (rateLimited(`upgrade:${clientIp(req)}`, 10, 10 * 60_000)) return NextResponse.json({ error: Q.tooMany }, { status: 429 });
+  if (await rateLimited(`upgrade:${clientIp(req)}`, 10, 10 * 60_000)) return NextResponse.json({ error: Q.tooMany }, { status: 429 });
   const raw = await req.text();
   if (raw.length > 2048) return NextResponse.json({ error: "Request too large." }, { status: 413 });
   let parsed;

@@ -144,3 +144,29 @@ export async function checkCoupon(
   if (discountInr <= 0) return { ok: false, error: nope };
   return { ok: true, code, discountInr, totalInr: product.priceInr - discountInr };
 }
+
+/**
+ * Reserves one use of a coupon for a new order. Called right after the order
+ * row is written (as pending), then counts again: if this order pushes the
+ * total past the limit, the caller fails it. Two checkouts racing for the last
+ * use can therefore never both succeed. Pending orders count for 30 minutes.
+ */
+export async function reserveCoupon(code: string, mobile?: string): Promise<boolean> {
+  if (!dbConfigured()) return true;
+  await ensureSchema();
+  const rows = await sql<{ usage_limit: number | null; per_customer_limit: number | null }>`
+    select usage_limit, per_customer_limit from coupons where code = ${code}`;
+  const c = rows[0];
+  if (!c) return false;
+  if (c.usage_limit != null) {
+    const n = await sql<{ n: number }>`select count(*) :: int as n from orders
+      where coupon_code = ${code} and (status = 'paid' or (status = 'pending' and created_at > now() - interval '30 minutes'))`;
+    if ((n[0]?.n ?? 0) > c.usage_limit) return false;
+  }
+  if (c.per_customer_limit != null && mobile) {
+    const n = await sql<{ n: number }>`select count(*) :: int as n from orders
+      where coupon_code = ${code} and mobile = ${mobile} and (status = 'paid' or (status = 'pending' and created_at > now() - interval '30 minutes'))`;
+    if ((n[0]?.n ?? 0) > c.per_customer_limit) return false;
+  }
+  return true;
+}

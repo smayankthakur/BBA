@@ -5,6 +5,7 @@ import { priceCart } from "@/lib/server/cartPricing";
 import { uiFor } from "@/lib/i18n/ui";
 import { checkCoupon } from "@/lib/server/coupons";
 import { clientIp, rateLimited } from "@/lib/server/rateLimit";
+import { sameOrigin } from "@/lib/server/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,8 @@ const Body = z.object({
 
 /** Preview a coupon at checkout. The real check happens again when the payment is created. */
 export async function POST(req: Request) {
-  if (rateLimited(`coupon:${clientIp(req)}`, 15, 10 * 60_000)) {
+  if (!sameOrigin(req)) return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 403 });
+  if (await rateLimited(`coupon:${clientIp(req)}`, 15, 10 * 60_000)) {
     return NextResponse.json({ ok: false, error: "Too many tries. Please wait a few minutes." }, { status: 429 });
   }
   const raw = await req.text();

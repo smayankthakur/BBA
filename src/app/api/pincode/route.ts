@@ -30,7 +30,7 @@ export async function GET(req: Request) {
     const hit = cache.get(pin);
     return hit ? NextResponse.json(hit, { headers: { "Cache-Control": "public, max-age=86400" } }) : NextResponse.json({ error: "not found" }, { status: 404 });
   }
-  if (rateLimited(`pin:${clientIp(req)}`, 30, 10 * 60_000)) return NextResponse.json({ error: "slow down" }, { status: 429 });
+  if (await rateLimited(`pin:${clientIp(req)}`, 30, 10 * 60_000)) return NextResponse.json({ error: "slow down" }, { status: 429 });
   try {
     const res = await fetch(`${BASE}/pincode/${pin}`, { signal: AbortSignal.timeout(3500) });
     const data = (await res.json()) as { Status?: string; PostOffice?: { District?: string; State?: string }[] | null }[];

@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   const lang = langOfRequest(req);
   const T = uiFor(lang).track;
   // Guessing protection: few tries per visitor.
-  if (rateLimited(`track:${clientIp(req)}`, 12, 15 * 60_000)) return NextResponse.json({ error: T.tooMany }, { status: 429 });
+  if (await rateLimited(`track:${clientIp(req)}`, 12, 15 * 60_000)) return NextResponse.json({ error: T.tooMany }, { status: 429 });
   const raw = await req.text();
   if (raw.length > 500) return NextResponse.json({ error: T.notFound }, { status: 400 });
   let parsed;

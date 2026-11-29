@@ -5,6 +5,7 @@ import { DetailsSchema } from "@/lib/checkoutSchema";
 import { saveOrderDetails } from "@/lib/server/orders";
 import { notifyStaffOfDetails } from "@/lib/server/staffNotify";
 import { clientIp, rateLimited } from "@/lib/server/rateLimit";
+import { sameOrigin } from "@/lib/server/origin";
 import { bhagyank, isValidDate, mulank } from "@/lib/numerology";
 
 export const runtime = "nodejs";
@@ -17,7 +18,8 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: Request) {
   const Q = uiFor(langOfRequest(req)).server;
-  if (rateLimited(`details:${clientIp(req)}`, 10, 10 * 60_000)) return NextResponse.json({ error: Q.tooMany }, { status: 429 });
+  if (!sameOrigin(req)) return NextResponse.json({ error: Q.checkDetails }, { status: 403 });
+  if (await rateLimited(`details:${clientIp(req)}`, 10, 10 * 60_000)) return NextResponse.json({ error: Q.tooMany }, { status: 429 });
   const raw = await req.text();
   if (raw.length > 4096) return NextResponse.json({ error: "Request too large." }, { status: 413 });
   let parsed;

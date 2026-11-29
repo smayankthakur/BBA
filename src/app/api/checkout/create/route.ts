@@ -12,6 +12,9 @@ import { priceCart } from "@/lib/server/cartPricing";
 import { uiFor } from "@/lib/i18n/ui";
 import { checkCoupon } from "@/lib/server/coupons";
 import { bhagyank, isValidDate, mulank } from "@/lib/numerology";
+import { reserveCoupon } from "@/lib/server/coupons";
+import { sameOrigin } from "@/lib/server/origin";
+import { markFailed } from "@/lib/server/orders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,10 +23,11 @@ const MAX_BODY = 8 * 1024;
 
 export async function POST(req: Request) {
   const Q = uiFor(langOfRequest(req)).server;
+  if (!sameOrigin(req)) return NextResponse.json({ error: Q.checkDetails }, { status: 403 });
   if (!razorpayConfigured()) {
     return NextResponse.json({ error: Q.switchingOn }, { status: 503 });
   }
-  if (rateLimited(`create:${clientIp(req)}`, 10, 10 * 60_000)) {
+  if (await rateLimited(`create:${clientIp(req)}`, 10, 10 * 60_000)) {
     return NextResponse.json({ error: Q.tooMany }, { status: 429 });
   }
   const raw = await req.text();
@@ -147,10 +151,16 @@ export async function POST(req: Request) {
       commission_paise: partner?.commissionPaise ?? 0,
       order_source: d.source ?? "reading",
       lang: d.lang ?? "en",
-    }).catch((e) => console.error("[checkout] db insert failed", e instanceof Error ? e.message : e));
+    });
+    // Coupon uses are reserved after the row exists, so racing checkouts cannot both take the last use.
+    if (couponCode && !(await reserveCoupon(couponCode, d.contact.mobile))) {
+      await markFailed(order.id).catch(() => {});
+      return NextResponse.json({ error: M.couponUsedUp, field: "coupon" }, { status: 400 });
+    }
 
     return NextResponse.json({ orderId: order.id, keyId: razorpayKeyId(), amount: amountPaise, currency: "INR", ref });
   } catch (e) {
+    // Nothing is returned to the browser unless the order row was written, so an unrecorded payment cannot start.
     console.error("[checkout] create failed", e instanceof Error ? e.message : e);
     return NextResponse.json({ error: M.startFailed }, { status: 502 });
   }
