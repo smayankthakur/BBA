@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getBracelets, getProduct } from "@/lib/server/catalog";
-import { getContent } from "@/lib/server/content";
-import { priceFor, type Tiers } from "@/lib/pricing";
+import { getProduct } from "@/lib/server/catalog";
+import { priceCart } from "@/lib/server/cartPricing";
 import { uiFor } from "@/lib/i18n/ui";
 import { checkCoupon } from "@/lib/server/coupons";
 import { clientIp, rateLimited } from "@/lib/server/rateLimit";
@@ -15,6 +14,11 @@ const Body = z.object({
   bracelet: z.string().max(60),
   mobile: z.string().regex(/^[6-9]\d{9}$/).optional().or(z.literal("")),
   extras: z.array(z.string().max(60)).max(2).optional(),
+  items: z
+    .array(z.object({ bracelet: z.string().max(60), extras: z.array(z.string().max(60)).max(2).optional() }))
+    .min(1)
+    .max(5)
+    .optional(),
   lang: z.enum(["en", "hi", "hn"]).optional(),
 });
 
@@ -35,12 +39,15 @@ export async function POST(req: Request) {
   const product = await getProduct("bracelet", parsed.data.bracelet);
   if (!product) return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
   try {
-    // Same price the checkout will charge: base bracelet plus any extra purposes.
-    const [all, settings] = await Promise.all([getBracelets(), getContent("settings")]);
-    const extras = [...new Set(parsed.data.extras ?? [])].filter((x) => x !== product.slug && all.some((b) => b.slug === x && b.inList));
-    const tiers: Tiers = [settings.defaultPrice, settings.price2, settings.price3];
-    const priceInr = priceFor(product.priceInr, 1 + extras.length, tiers);
-    const r = await checkCoupon(parsed.data.code, { slug: product.slug, title: product.title, priceInr }, parsed.data.mobile || undefined, parsed.data.lang);
+    // Same price the checkout will charge: the whole cart, with each line's purposes.
+    const lines = parsed.data.items?.length
+      ? parsed.data.items.map((i) => ({ slug: i.bracelet, extras: i.extras ?? [] }))
+      : [{ slug: product.slug, extras: (parsed.data.extras ?? []).filter((x) => x !== product.slug) }];
+    const priced = await priceCart(lines);
+    if (!priced.ok) return NextResponse.json({ ok: false, error: "Please choose your purposes again." }, { status: 400 });
+    const { title, listInr, purposes } = priced.cart;
+    const couponProduct = purposes.length === 1 ? { slug: product.slug, title, priceInr: listInr } : { slug: "cart", title, priceInr: listInr };
+    const r = await checkCoupon(parsed.data.code, couponProduct, parsed.data.mobile || undefined, parsed.data.lang);
     return NextResponse.json(r, { status: r.ok ? 200 : 400, headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     console.error("[coupon]", e instanceof Error ? e.message : e);

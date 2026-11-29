@@ -5,10 +5,10 @@ import { CheckoutSchema } from "@/lib/checkoutSchema";
 import { createOrder, razorpayConfigured, razorpayKeyId } from "@/lib/server/razorpay";
 import { insertOrder } from "@/lib/server/orders";
 import { clientIp, rateLimited } from "@/lib/server/rateLimit";
-import { getBracelets, getProduct } from "@/lib/server/catalog";
-import { getContent } from "@/lib/server/content";
+import { getProduct } from "@/lib/server/catalog";
 import { attributionFor } from "@/lib/server/partners";
-import { priceFor, type Tiers } from "@/lib/pricing";
+import type { CartLine } from "@/lib/cart";
+import { priceCart } from "@/lib/server/cartPricing";
 import { uiFor } from "@/lib/i18n/ui";
 import { checkCoupon } from "@/lib/server/coupons";
 import { bhagyank, isValidDate, mulank } from "@/lib/numerology";
@@ -50,20 +50,22 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: M.checkDetails }, { status: 400 });
   }
 
-  // Price is decided here (product, purposes, coupon from the database), never by the browser.
-  const [all, settings] = await Promise.all([getBracelets(), getContent("settings")]);
-  const extraSlugs = [...new Set(d.extras ?? [])].filter((x) => x !== product.slug);
-  const extras = extraSlugs.map((x) => all.find((b) => b.slug === x && b.inList));
-  if (extras.some((x) => !x)) return NextResponse.json({ error: M.choosePurposes }, { status: 400 });
-  const tiers: Tiers = [settings.defaultPrice, settings.price2, settings.price3];
-  const listInr = priceFor(product.priceInr, 1 + extras.length, tiers);
-  const purposeSlugs = [product.slug, ...extras.map((x) => x!.slug)];
-  const title = [product.title, ...extras.map((x) => x!.title)].join(" + ");
+  // Price is decided here (products, purposes, coupon from the database), never by the browser.
+  // A single bracelet is a cart of one line; the cart may hold several bracelets in one payment.
+  const lines: CartLine[] = d.items?.length
+    ? d.items.map((i) => ({ slug: i.bracelet, extras: i.extras ?? [] }))
+    : [{ slug: product.slug, extras: (d.extras ?? []).filter((x) => x !== product.slug) }];
+  if (lines[0].slug !== product.slug) return NextResponse.json({ error: M.choosePurposes }, { status: 400 });
+  const priced = await priceCart(lines);
+  if (!priced.ok) return NextResponse.json({ error: M.choosePurposes }, { status: 400 });
+  const { purposes: purposeSlugs, title, listInr } = priced.cart;
 
   let couponCode: string | null = null;
   let discountInr = 0;
   if (d.coupon) {
-    const c = await checkCoupon(d.coupon, { slug: product.slug, title: product.title, priceInr: listInr }, d.contact.mobile, d.lang).catch(() => ({ ok: false as const, error: M.couponFailed }));
+    // A coupon with product limits applies to a one-bracelet cart only.
+    const couponProduct = purposeSlugs.length === 1 ? { slug: product.slug, title, priceInr: listInr } : { slug: "cart", title, priceInr: listInr };
+    const c = await checkCoupon(d.coupon, couponProduct, d.contact.mobile, d.lang).catch(() => ({ ok: false as const, error: M.couponFailed }));
     if (!c.ok) return NextResponse.json({ error: c.error, field: "coupon" }, { status: 400 });
     couponCode = c.code;
     discountInr = c.discountInr;
@@ -108,7 +110,7 @@ export async function POST(req: Request) {
     await insertOrder({
       ref,
       status: "pending",
-      bracelet_slug: product.slug,
+      bracelet_slug: priced.cart.primary,
       bracelet_title: title,
       amount_paise: amountPaise,
       wearer_first_name: d.wearer.firstName,

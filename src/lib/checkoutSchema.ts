@@ -49,6 +49,12 @@ export const CheckoutSchema = z.object({
   coupon: z.string().trim().max(40).optional(),
   /** Extra purposes in the same bracelet (bracelet slugs), priced on the server. */
   extras: z.array(z.string().max(60)).max(2).optional(),
+  /** The whole cart (several bracelets, one payment). When sent, it replaces bracelet + extras. */
+  items: z
+    .array(z.object({ bracelet: z.string().max(60), extras: z.array(z.string().max(60)).max(2).optional() }))
+    .min(1)
+    .max(5)
+    .optional(),
   /** Language the customer is using, for messages only */
   lang: z.enum(["en", "hi", "hn"]).optional(),
   /** "quick" = one-screen order; reading details follow after payment */

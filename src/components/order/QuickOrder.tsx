@@ -13,7 +13,8 @@ import { INDIAN_STATES } from "@/lib/checkoutSchema";
 import { deliveryWindow } from "@/lib/delivery";
 import { ageFrom, bhagyank, isValidDate, mulank } from "@/lib/numerology";
 import { track } from "@/lib/analytics";
-import { MAX_PURPOSES, extraFor, priceFor } from "@/lib/pricing";
+import { MAX_PURPOSES, extraFor } from "@/lib/pricing";
+import { MAX_LINES, cartError, cartPurposes, lineInr, type CartLine } from "@/lib/cart";
 import { PurposeAdd, loadRazorpay, type RzpResponse } from "../funnel/parts";
 import { ORDER_EVENT } from "./open";
 import type { QuickData } from "./types";
@@ -23,6 +24,7 @@ const YEARS = Array.from({ length: THIS_YEAR - 1929 }, (_, i) => THIS_YEAR - i);
 const WRISTS = ["14cm", "15cm", "16cm", "17cm", "18cm"];
 /** A paid order whose details haven't been added yet (so a reminder can bring the form back). */
 const PENDING_KEY = "bba_pending_order";
+const CART_KEY = "bba_cart";
 const PENDING_DAYS = 14;
 
 type Details = {
@@ -103,7 +105,13 @@ export default function QuickOrder({ data }: { data: QuickData }) {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [preErrorsOn, setPreErrorsOn] = useState(false);
-  const [extras, setExtras] = useState<string[]>([]);
+  // The order cart: each line is a bracelet with its own add-ons. `slug` is the line being edited.
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const cartLoaded = useRef(false);
+  const extras = cart.find((l) => l.slug === slug)?.extras ?? [];
+  const setExtras = useCallback((next: string[]) => setCart((c) => c.map((l) => (l.slug === slug ? { ...l, extras: next } : l))), [slug]);
+  const cartKey = JSON.stringify(cart);
+  const inCart = (s: string) => cart.some((l) => l.slug === s || l.extras.includes(s));
   const [showExtras, setShowExtras] = useState(false);
   const [pay, setPay] = useState<{ status: "idle" | "working" | "error"; message?: string }>({ status: "idle" });
   const [whatsAppOnly, setWhatsAppOnly] = useState(!data.payEnabled);
@@ -142,17 +150,64 @@ export default function QuickOrder({ data }: { data: QuickData }) {
     window.history.pushState({ ...(window.history.state ?? {}), bbaOrder: 1 }, "");
     pushed.current = true;
   };
+  /** Puts a bracelet in the cart (unless it is in already) and makes it the line being edited. */
+  const focusBracelet = useCallback(
+    (s: string) => {
+      const owner = cart.find((l) => l.slug === s || l.extras.includes(s));
+      if (owner) return setSlug(owner.slug);
+      if (cart.length >= MAX_LINES) return;
+      setCart((c) => [...c, { slug: s, extras: [] }]);
+      setSlug(s);
+    },
+    [cart],
+  );
+  const removeLine = (s: string) => {
+    const rest = cart.filter((l) => l.slug !== s);
+    setCart(rest);
+    if (s === slug) {
+      if (rest.length) setSlug(rest[0].slug);
+      else setPicking(true);
+    }
+  };
+
   const show = useCallback(
     (s?: string) => {
       const known = !!s && products.some((p) => p.slug === s);
-      if (known) setSlug(s!);
-      setPicking((cur) => (known ? false : !slug || cur));
+      if (known) focusBracelet(s!);
+      setPicking((cur) => (known ? false : cart.length === 0 || cur));
       setOpen(true);
       pushHistory();
       track("order_sheet_open", { bracelet: s ?? "" }, "AddToCart");
     },
-    [products, slug],
+    [products, cart.length, focusBracelet],
   );
+
+  // Keep the cart between visits on this device (a visitor can add bracelets over several pages).
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(CART_KEY);
+      const v: unknown = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(v)) {
+        const lines: CartLine[] = v
+          .filter((l): l is CartLine => !!l && typeof l.slug === "string" && Array.isArray(l.extras) && products.some((p) => p.slug === l.slug))
+          .map((l) => ({ slug: l.slug, extras: l.extras.filter((x: unknown): x is string => typeof x === "string" && products.some((p) => p.slug === x)) }))
+          .slice(0, MAX_LINES);
+        if (!cartError(lines) && lines.length) {
+          setCart(lines);
+          setSlug(lines[0].slug);
+        }
+      }
+    } catch {}
+    cartLoaded.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!cartLoaded.current) return;
+    try {
+      if (cart.length) window.localStorage.setItem(CART_KEY, JSON.stringify(cart));
+      else window.localStorage.removeItem(CART_KEY);
+    } catch {}
+  }, [cart]);
 
   /** Reminder: reopen the details form for a paid order. */
   const showDetails = (p: Paid) => {
@@ -282,25 +337,25 @@ export default function QuickOrder({ data }: { data: QuickData }) {
   }, [d.pincode]);
 
   /* ---- prices ---- */
-  const listTotal = product ? priceFor(product.priceInr, 1 + extras.length, data.tiers) : 0;
+  const priceOf = (l: CartLine) => {
+    const p = bySlug(l.slug);
+    return p ? lineInr(p.priceInr, l, data.tiers) : 0;
+  };
+  const listTotal = cart.reduce((sum, l) => sum + priceOf(l), 0);
+  const linePrice = product ? lineInr(product.priceInr, { slug: product.slug, extras }, data.tiers) : 0;
   const total = coupon ? coupon.totalInr : listTotal;
   const nextExtra = product && extras.length < MAX_PURPOSES - 1 ? extraFor(product.priceInr, 1 + extras.length, 2 + extras.length, data.tiers) : null;
 
-  useEffect(() => {
-    setExtras([]);
-    setCoupon(null);
-  }, [slug]);
-
   const applyCoupon = useCallback(
     async (raw: string) => {
-      if (!product) return;
+      if (!cart.length) return;
       const code = raw.trim().toUpperCase();
       if (!code) return setCouponMsg({ error: u.couponEmpty });
       setCouponMsg({ busy: true });
       const res = await fetch("/api/checkout/coupon", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lang, code, bracelet: product.slug, extras, mobile: /^[6-9]\d{9}$/.test(mobile) ? mobile : "" }),
+        body: JSON.stringify({ lang, code, bracelet: cart[0].slug, extras: cart[0].extras, items: cart, mobile: /^[6-9]\d{9}$/.test(mobile) ? mobile : "" }),
       }).catch(() => null);
       const x = res ? await res.json().catch(() => ({})) : {};
       if (res?.ok && x.ok) {
@@ -311,22 +366,22 @@ export default function QuickOrder({ data }: { data: QuickData }) {
         setCouponMsg({ error: x.error ?? u.couponFailed });
       }
     },
-    [product, extras, mobile, lang, u.couponEmpty, u.couponFailed],
+    [cart, mobile, lang, u.couponEmpty, u.couponFailed],
   );
   useEffect(() => {
-    if (open && product && urlCoupon.current && !coupon) applyCoupon(urlCoupon.current);
+    if (open && cart.length && urlCoupon.current && !coupon) applyCoupon(urlCoupon.current);
     else if (coupon) applyCoupon(coupon.code);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, product?.slug, extras]);
+  }, [open, cartKey]);
 
   /* ---- step 1: validation ---- */
   const preErrors = useMemo(() => {
     const e: Partial<Record<PreField, string>> = {};
-    if (!product) e.purpose = q.errors.purpose;
+    if (!cart.length) e.purpose = q.errors.purpose;
     if (!name.trim()) e.name = q.errors.name;
     if (!/^[6-9]\d{9}$/.test(mobile)) e.mobile = u.errors.mobile;
     return e;
-  }, [product, name, mobile, q, u]);
+  }, [cart.length, name, mobile, q, u]);
 
   /* ---- step 2: validation ---- */
   const day = Number(d.day), month = Number(d.month), year = Number(d.year);
@@ -369,10 +424,10 @@ export default function QuickOrder({ data }: { data: QuickData }) {
       focusFirstError();
       return;
     }
-    if (!product) return;
-    const purposes = [product.slug, ...extras];
+    if (!cart.length) return;
+    const purposes = cartPurposes(cart);
     if (whatsAppOnly) {
-      track("order_whatsapp", { bracelet: product.slug, value: total, currency: "INR" });
+      track("order_whatsapp", { bracelet: cart[0].slug, value: total, currency: "INR" });
       const text = [
         tf(q.waOrder, { title: titles(purposes), amount: formatINR(total) }),
         tf(q.waShort, { name: name.trim(), mobile }),
@@ -384,7 +439,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
       return;
     }
     setPay({ status: "working" });
-    track("begin_checkout", { bracelet: product.slug, value: total, currency: "INR", ...(coupon ? { coupon: coupon.code } : {}) }, "InitiateCheckout");
+    track("begin_checkout", { bracelet: cart[0].slug, value: total, currency: "INR", ...(coupon ? { coupon: coupon.code } : {}) }, "InitiateCheckout");
     try {
       const res = await fetch("/api/checkout/create", {
         method: "POST",
@@ -392,7 +447,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
         body: JSON.stringify({
           lang,
           source: "quick",
-          bracelet: product.slug,
+          bracelet: cart[0].slug,
           wearer: { firstName, lastName, wrist: "unsure" },
           intentions: purposes,
           focus: "",
@@ -403,7 +458,8 @@ export default function QuickOrder({ data }: { data: QuickData }) {
           marketing: false,
           utm: utm.current,
           ...(coupon ? { coupon: coupon.code } : {}),
-          extras,
+          extras: cart[0].extras,
+          items: cart,
         }),
       });
       const x = await res.json().catch(() => ({}));
@@ -452,6 +508,8 @@ export default function QuickOrder({ data }: { data: QuickData }) {
             setStage("details");
             setD({ ...EMPTY_DETAILS, wearerName: name.trim(), deliverTo: name.trim() });
             setPay({ status: "idle" });
+            setCart([]);
+            setCoupon(null);
             track("purchase", { transaction_id: x.ref, value: x.amount / 100, currency: "INR", ...(coupon ? { coupon: coupon.code } : {}) }, "Purchase");
           } else {
             setPay({ status: "error", message: vd.error ?? tf(u.payUnconfirmed, { ref: x.ref }) });
@@ -625,10 +683,11 @@ export default function QuickOrder({ data }: { data: QuickData }) {
                 <li key={p.slug}>
                   <button
                     type="button"
-                    className={`qo-purpose${p.slug === slug ? " is-on" : ""}`}
-                    aria-pressed={p.slug === slug}
+                    className={`qo-purpose${inCart(p.slug) ? " is-on" : ""}`}
+                    aria-pressed={inCart(p.slug)}
+                    disabled={!inCart(p.slug) && cart.length >= MAX_LINES}
                     onClick={() => {
-                      setSlug(p.slug);
+                      focusBracelet(p.slug);
                       setPicking(false);
                     }}
                   >
@@ -666,13 +725,43 @@ export default function QuickOrder({ data }: { data: QuickData }) {
                 <span className="qo-product-t">
                   <b>{titles([product.slug, ...extras])}</b>
                   <small>{q.made}</small>
-                  <span className="qo-product-links">
-                    <button type="button" className="fn-link" onClick={() => setPicking(true)}>
-                      {q.change}
-                    </button>
-                  </span>
                 </span>
-                <span className="qo-product-p">{formatINR(listTotal)}</span>
+                <span className="qo-product-p">{formatINR(linePrice)}</span>
+              </div>
+
+              <div className="qo-cart">
+                <h3 className="qo-cart-title">{q.cart.title}</h3>
+                <ul className="qo-cart-list">
+                  {cart.map((l) => (
+                    <li key={l.slug} className={l.slug === slug ? "is-on" : undefined}>
+                      <span className="qo-cart-t">
+                        <b>{titles([l.slug, ...l.extras])}</b>
+                      </span>
+                      <span className="qo-cart-p">{formatINR(priceOf(l))}</span>
+                      <span className="qo-cart-act">
+                        {l.slug !== slug && (
+                          <button type="button" className="fn-link" onClick={() => setSlug(l.slug)}>
+                            {q.cart.edit}
+                          </button>
+                        )}
+                        <button type="button" className="fn-link" onClick={() => removeLine(l.slug)}>
+                          {q.cart.remove}
+                        </button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="qo-cart-sum">
+                  <span>{q.cart.total}</span>
+                  <b>{formatINR(listTotal)}</b>
+                </div>
+                {cart.length < MAX_LINES ? (
+                  <button type="button" className="fn-link" onClick={() => setPicking(true)}>
+                    {q.cart.addAnother}
+                  </button>
+                ) : (
+                  <small className="qo-help">{q.cart.full}</small>
+                )}
               </div>
 
               {nextExtra !== null && !showExtras && extras.length === 0 && (
@@ -686,7 +775,7 @@ export default function QuickOrder({ data }: { data: QuickData }) {
                   title={u.addTitle}
                   text={u.addText}
                   labels={{ second: u.addSecond, third: u.addThird, youChose: u.youChose }}
-                  choices={products.map((p) => ({ slug: p.slug, title: p.title }))}
+                  choices={products.filter((p) => !inCart(p.slug) || extras.includes(p.slug)).map((p) => ({ slug: p.slug, title: p.title }))}
                   suggested={[]}
                   locked={[product.slug]}
                   selected={extras}
